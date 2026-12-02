@@ -259,7 +259,13 @@ class MiniShell(Builtins, ReconCommands):
             elif ch in "'\"" and (quote is None or quote == ch):
                 quote = None if quote else ch
                 out.append(ch)
-            elif command.startswith("$(", i) and not command.startswith("$((", i):
+            elif command.startswith("$((", i):
+                end = _matching_arith(command, i + 3)
+                if end < 0:
+                    raise Unhandled("unbalanced $((")
+                put(str(_arith_eval(command[i + 3:end], self.vars)))
+                i = end + 1  # skip both closing parens
+            elif command.startswith("$(", i):
                 end = _matching_paren(command, i + 1)
                 if end < 0:
                     raise Unhandled("unbalanced $(")
@@ -767,5 +773,73 @@ def _matching_paren(s: str, open_index: int) -> int:
                 return i
         i += 1
     return -1
+
+
+def _matching_arith(s: str, start: int) -> int:
+    """Index of the first `)` of the `))` closing a `$((` whose content
+    starts at `start`, tracking nested `(…)` inside the expression."""
+    depth, i = 0, start
+    while i < len(s):
+        if s[i] == "(":
+            depth += 1
+        elif s[i] == ")":
+            if depth == 0 and s[i + 1:i + 2] == ")":
+                return i
+            depth -= 1
+        i += 1
+    return -1
+
+
+def _arith_eval(expr: str, variables: dict) -> int:
+    """Evaluate a shell arithmetic expression (integers, + - * / % and parens).
+
+    Variable references are resolved from `variables`; undefined or
+    non-integer variables raise Unhandled so the caller falls back to the
+    answers file."""
+    expr = expr.strip()
+    if not expr:
+        raise Unhandled("empty $(( ))")
+    expr = re.sub(r"\$(\w+)", lambda m: variables.get(m.group(1), ""), expr)
+    expr = re.sub(r"\b([A-Za-z_]\w*)\b", lambda m: variables.get(m.group(1), m.group(0)), expr)
+    if not re.fullmatch(r"[\d\s+\-*/%()]+", expr):
+        raise Unhandled(f"$(( {expr} ))")
+    try:
+        import ast as _ast
+        tree = compile(expr, "<arith>", "eval", flags=_ast.PyCF_ONLY_AST)
+    except SyntaxError:
+        raise Unhandled(f"$(( {expr} ))")
+    return _arith_node(tree.body)
+
+
+def _arith_node(node) -> int:
+    import ast as _ast
+    if isinstance(node, _ast.Expression):
+        return _arith_node(node.body)
+    if isinstance(node, _ast.Constant) and isinstance(node.value, int):
+        return node.value
+    if isinstance(node, _ast.UnaryOp) and isinstance(node.op, (_ast.UAdd, _ast.USub)):
+        v = _arith_node(node.operand)
+        return v if isinstance(node.op, _ast.UAdd) else -v
+    if isinstance(node, _ast.BinOp):
+        l, r = _arith_node(node.left), _arith_node(node.right)
+        if isinstance(node.op, _ast.Add):
+            return l + r
+        if isinstance(node.op, _ast.Sub):
+            return l - r
+        if isinstance(node.op, _ast.Mult):
+            return l * r
+        if isinstance(node.op, _ast.FloorDiv):
+            if r == 0:
+                raise Unhandled("division by zero in $(( ))")
+            return l // r
+        if isinstance(node.op, _ast.Div):
+            if r == 0:
+                raise Unhandled("division by zero in $(( ))")
+            return int(l / r)
+        if isinstance(node.op, _ast.Mod):
+            if r == 0:
+                raise Unhandled("modulo by zero in $(( ))")
+            return l % r
+    raise Unhandled(f"unsupported arithmetic")
 
 

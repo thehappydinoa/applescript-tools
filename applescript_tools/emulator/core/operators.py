@@ -353,6 +353,12 @@ class Operators:
             return v
         if isinstance(v, V.Unknown):
             return v
+        if isinstance(v, V.Constant):
+            if v.code in MONTHS:
+                return MONTHS.index(v.code) + 1
+            if v.code in WEEKDAYS:
+                # AppleScript: Sunday=1, Monday=2, …, Saturday=7
+                return (WEEKDAYS.index(v.code) + 2) % 7 or 7
         if isinstance(v, V.ObjCRef) and isinstance(v.value, (int, float, str)):
             return self.as_number(v.value)
         if V.is_unknown(v) or isinstance(v, V.ObjCRef):

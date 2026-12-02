@@ -431,8 +431,10 @@ _SCHEMES = {"http": "hxxp", "https": "hxxps", "ftp": "fxp"}
 
 
 def defang_host(host: str) -> str:
-    """`midas-shell.xyz` -> `midas-shell[.]xyz`, `1.2.3.4` -> `1[.]2[.]3[.]4`."""
-    return host.replace(".", "[.]")
+    """`midas-shell.xyz` -> `midas-shell[.]xyz`, `1.2.3.4` -> `1[.]2[.]3[.]4`.
+
+    Idempotent: already-defanged dots are left alone."""
+    return re.sub(r"(?<!\[)\.(?!\])", "[.]", host)
 
 
 def defang_url(url: str) -> str:

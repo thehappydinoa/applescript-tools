@@ -2452,3 +2452,53 @@ on error the errMsg number the errNum
 end try
 ''', tmp_path)
     assert r["result"] == ["boom", 7]
+
+
+# ---- regression tests for review findings -----------------------------------
+
+
+def test_shell_arithmetic_expansion():
+    """$(( )) must be expanded, not left as literal text (bug: URLs built
+    with arithmetic lost from IOCs)."""
+    from applescript_tools.emulator.models.shell.minishell import MiniShell
+
+    sh = lambda cmd: MiniShell(Emulator()).run(cmd).stdout  # noqa: E731
+    assert sh("echo $((3+4))") == "7\n"
+    assert sh("echo $((10 - 3 * 2))") == "4\n"
+    assert sh("echo $((100 / 10))") == "10\n"
+    assert sh("echo $((7 % 3))") == "1\n"
+    assert sh("x=5; echo $((x + 1))") == "6\n"
+    assert sh("echo $((2 * (3 + 4)))") == "14\n"
+    # embedded in a larger string (URL construction)
+    assert sh("p=$((8080 + 1)); echo http://example.invalid:$p/") == "http://example.invalid:8081/\n"
+
+
+def test_month_weekday_as_number(tmp_path):
+    """month/weekday constants must coerce to their 1-based index."""
+    r = emulate('''
+set d to date "Monday, January 1, 2024 at 12:00:00 AM"
+set m to (month of d) as integer
+set w to (weekday of d) as integer
+return {m, w}
+''', tmp_path)
+    assert r["result"] == [1, 2]  # January=1, Monday=2 (Sunday=1)
+
+
+def test_date_coercion_not_indexed(tmp_path):
+    """date "..." must coerce to a date, not error with GET_INDEXED."""
+    r = emulate('''
+set d to date "January 1, 2024"
+set y to year of d
+return y
+''', tmp_path)
+    assert r["result"] == 2024
+
+
+def test_defang_host_idempotent():
+    """defang_host must not double-defang: a[.]example stays a[.]example."""
+    from applescript_tools.emulator.analysis.report import defang_host
+
+    assert defang_host("example.invalid") == "example[.]invalid"
+    assert defang_host("example[.]invalid") == "example[.]invalid"
+    assert defang_host("1[.]2[.]3[.]4") == "1[.]2[.]3[.]4"
+    assert defang_host("1.2.3.4") == "1[.]2[.]3[.]4"

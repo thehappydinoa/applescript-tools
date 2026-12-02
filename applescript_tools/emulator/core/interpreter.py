@@ -1209,6 +1209,8 @@ class Emulator(Operators):
             return self._chars_by_id(self.value(left.right, frame))
         if isinstance(left, A.BinaryOp) and left.op is B.GET_INDEXED and isinstance(left.left, A.Keyword) and left.left.value == "psxf":
             return self.coerce(self.value(left.right, frame), "psxf")
+        if isinstance(left, A.BinaryOp) and left.op is B.GET_INDEXED and isinstance(left.left, A.Keyword) and left.left.value == "ldt ":
+            return self.coerce(self.value(left.right, frame), "ldt ")
 
         container = self.eval(right, frame)
         if self._is_app(container):
